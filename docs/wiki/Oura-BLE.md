@@ -40,6 +40,50 @@ The `GetEvents` request is `10 09 <cursor:u32le> <maxEvents:u8> FF FF FF FF`. Fo
 
 [Drain logic](https://github.com/Mainkill1/noop-oura/blob/main/Packages/OuraProtocol/Sources/OuraProtocol/OuraHistoryDrain.swift) · [Resume tests](https://github.com/Mainkill1/noop-oura/blob/main/Packages/OuraProtocol/Tests/OuraProtocolTests/OuraHistoryDrainTests.swift) · [Android dashboard history sequence](https://github.com/Mainkill1/noop-oura/blob/00004b4e1a3f49ee9aecb2d8b4832cba828d8045/docs/oura-wiki/Historical-data-extraction.md)
 
+## Ring 5 SpO₂ walkthrough
+
+### Enable automatic sensing
+
+Use the [Oura GATT connection](#connect-and-route-notifications). Wait for notification subscription and application authentication to complete. Send the hex requests as bytes on characteristic `98ED0002` and read the replies on `98ED0003`. Keep one feature request outstanding. Match the reply by sub-opcode and feature ID, with a bounded timeout.
+
+| Step | Request bytes | Reply bytes |
+| --- | --- | --- |
+| Read oxygen state | `2F 02 20 04` | `2F 06 21 04 <mode> <status> <state> <subscription>` |
+| Set automatic mode | `2F 03 22 04 01` | `2F 03 23 04 <result>` |
+| Verify the mode | `2F 02 20 04` | Match feature `04` and check that `mode = 01`. |
+
+Skip the mode write if readback already reports `01`. A write reply with `result = 00` acknowledges the request. Readback confirms the mode, and an overnight `6F` record confirms collection. A feature can report automatic mode while idle, so check `mode` independently of `status` and `subscription`. NOOP verified the mode write on an already-entitled Gen 3. The effect on a gated-off Ring 5 remains unverified. Calibrated continuous live SpO₂ also remains unverified. [Commands](https://github.com/Mainkill1/noop-oura/blob/main/Packages/OuraProtocol/Sources/OuraProtocol/Commands.swift) · [Mode-write evidence](https://github.com/Mainkill1/noop-oura/blob/main/docs/OURA_PROTOCOL.md#75-local-setfeaturemode-enable--bypasses-the-account-gate-for-some-features-noop-sends-it-from-test-centre-the-bypass-itself-is-unvalidated-on-noops-own-hardware-open_oura-feat) · [Raw instruments](https://github.com/Mainkill1/noop-oura/blob/main/docs/OURA_RAW_INSTRUMENTS.md)
+
+### Fetch and decode overnight samples
+
+After an overnight recording, reconnect and anchor ring time to UTC through the driver. The `SyncTime` request is `12 09 <unix_seconds:u64le> <tz:i8>`, where `tz` is the UTC offset in half-hours. The `13 05 <ring_time:u32le> <status>` reply supplies ring-time evidence. The driver also handles `42` time anchors. Then run the [history drain](#resume-a-history-download). A `11` summary may arrive before all the batch records. Let the batch settle before requesting the next page. [Clock mapping](https://github.com/Mainkill1/noop-oura/blob/main/docs/OURA_PROTOCOL.md#54-synctime-0x12-and-its-response-0x13) · [History extraction](https://github.com/Mainkill1/noop-oura/blob/main/docs/oura-wiki/Historical-data-extraction.md)
+
+For an event with tag `6F`, the length covers the four-byte little-endian ring timestamp and the payload. The payload starts at byte 6 of the complete record. Skip the first payload byte, then read an unsigned sample per byte until `FF` or the record boundary. Keep the sample bytes as reported. For a batch of `n` samples with anchored record time `T` in UTC seconds, assign zero-based sample `i` the timestamp `T - (n - 1 - i)`. Keep `77` records in a separate perfusion channel. [SpO₂ decoder](https://github.com/Mainkill1/noop-oura/blob/main/Packages/OuraProtocol/Sources/OuraProtocol/Decoders.swift) · [Timestamp mapping](https://github.com/Mainkill1/noop-oura/blob/main/Packages/WhoopStore/Sources/WhoopStore/OuraStreamMapping.swift)
+
+```text
+6F 09 E8 03 00 00 00 61 62 63 FF
+│  │  └ ring tick 1000 ┘ │  │  │  └ terminator
+│  │                 │  └──┴──┴── samples 97, 98, 99 at T−2, T−1, T
+│  │                 └ header byte
+│  └ 9-byte body
+└ SpO₂ event tag
+```
+
+This constructed record illustrates NOOP’s decoder. The one-second sample spacing comes from Gen 3 captures. Validate the cadence against a Ring 5 capture before treating it as a firmware contract. [Record layout and capture notes](https://github.com/Mainkill1/noop-oura/blob/main/docs/OURA_PROTOCOL.md#6-event--record-byte-layouts)
+
+### Export a CSV
+
+A custom client can write each decoded `6F` sample as `unix_seconds,ring_reported_spo2`. For samples already saved by NOOP, extract the SQLite file from a `.noopbak` snapshot and query `spo2Sample`. Replace `noop.sqlite` with the extracted filename and `YOUR_OURA_DEVICE_ID` with the stored device ID for the Ring 5. NOOP puts the single ring value in the legacy `red` column. The query preserves values as stored, including values above 100, and can include other persisted oxygen event types from the same ring. Use the wire decoder when the CSV needs `6F` provenance. [Backup format](https://github.com/Mainkill1/noop-oura/blob/main/Strand/Data/DataBackup.swift) · [Android storage mapping](https://github.com/Mainkill1/noop-oura/blob/main/android/app/src/main/java/com/noop/data/OuraStreamMapping.kt)
+
+```bash
+sqlite3 -readonly -header -csv noop.sqlite "
+  SELECT ts AS unix_seconds, red AS ring_reported_spo2
+  FROM spo2Sample
+  WHERE deviceId = 'YOUR_OURA_DEVICE_ID'
+  ORDER BY ts;
+" > oura-spo2.csv
+```
+
 ## Protocol and data flow
 
 | Layer | Implemented behavior | Reference |
