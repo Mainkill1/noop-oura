@@ -4,9 +4,9 @@ NOOP reads wearable data over Bluetooth, stores it locally, and computes its own
 
 | Page | What it covers |
 | --- | --- |
-| [WHOOP BLE](https://github.com/Mainkill1/noop-oura/wiki/WHOOP-BLE) | WHOOP 4 and WHOOP 5/MG framing, pairing, history, commands, and sensor data |
-| [Oura BLE](https://github.com/Mainkill1/noop-oura/wiki/Oura-BLE) | Experimental ring support, authentication, history, live sensors, and dashboard research |
-| [Bluetooth fitness devices](https://github.com/Mainkill1/noop-oura/wiki/Bluetooth-fitness-devices) | Standard Heart Rate, fitness machines and sensors, Polar PMD, and Huami/Zepp |
+| [WHOOP BLE](https://github.com/Mainkill1/noop-oura/wiki/WHOOP-BLE) | WHOOP 4 and 5/MG connection sequences, UUIDs, battery test vectors, and read probes |
+| [Oura BLE](https://github.com/Mainkill1/noop-oura/wiki/Oura-BLE) | GATT UUIDs, read requests, a decoded feature-status reply, history cursors, and dashboard research |
+| [Bluetooth fitness devices](https://github.com/Mainkill1/noop-oura/wiki/Bluetooth-fitness-devices) | Subscription setup, standard HR decoding, fitness machines, Polar PMD, and Huami UUIDs |
 | [Data interfaces](https://github.com/Mainkill1/noop-oura/wiki/Data-interfaces) | HTTP export, local MCP, watch snapshots, platform health data, and file formats |
 | [Breathing protocols](https://github.com/Mainkill1/noop-oura/wiki/Breathing-protocols) | The bundled Breathe catalog and watch subset |
 
