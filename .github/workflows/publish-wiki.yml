@@ -1,0 +1,61 @@
+name: Publish protocol wiki
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/publish-wiki.yml
+      - 'docs/wiki/*.md'
+
+permissions:
+  contents: write
+
+concurrency: publish-protocol-wiki
+
+jobs:
+  publish:
+    if: github.repository == 'Mainkill1/noop-oura' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/wiki
+      - uses: actions/checkout@v4
+        with:
+          repository: Mainkill1/noop-oura.wiki
+          ref: master
+          path: wiki
+      - name: Update protocol pages and preserve existing wiki content
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          for source in Path("docs/wiki").glob("*.md"):
+              target = Path("wiki") / source.name
+              content = source.read_text().strip()
+              content = re.sub(r"\]\(([\w-]+)\.md\)", r"](https://github.com/Mainkill1/noop-oura/wiki/\1)", content)
+              previous = target.read_text() if target.exists() else ""
+              start = "<!-- noop-protocols:start -->"
+              end = "<!-- noop-protocols:end -->"
+              block = f"{start}\n{content}\n{end}"
+              if start in previous or end in previous:
+                  if previous.count(start) != 1 or previous.count(end) != 1 or previous.index(start) > previous.index(end):
+                      raise ValueError(f"Check wiki markers in {target}")
+                  output = previous.split(start)[0] + block + previous.split(end)[1]
+              elif content == previous.strip():
+                  output = block + "\n"
+              else:
+                  output = block + "\n\n" + previous
+              target.write_text(output.rstrip() + "\n")
+          PY
+          cd wiki
+          git add -- *.md
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Publish protocol reference from $GITHUB_SHA"
+          git push origin HEAD:master
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/master | cut -f1)"
